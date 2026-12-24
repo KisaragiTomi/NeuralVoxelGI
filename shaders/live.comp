@@ -1,0 +1,12 @@
+layout(local_size_x=64) in;
+layout(rgba32f,set=0,binding=7) uniform writeonly image2D atlas;
+layout(push_constant,std430) uniform Input { int light; int width; int path; int pad; vec4 manual; } pc;
+void main(){
+    int i=int(gl_GlobalInvocationID.x); if(i>=FACES) return;
+    vec3 d=pc.light<0 ? pc.manual.xyz : sun[pc.light].xyz;
+    vec3 gi=decode(face[i],d);
+    float direct=0.;
+    if(pc.path==0) direct=decode_direct(face[i],d);
+    if(pc.path==1) direct=direct_light(face[i],d).x/1.70;
+    imageStore(atlas,ivec2(i%pc.width,i/pc.width),vec4(gi,direct));
+}

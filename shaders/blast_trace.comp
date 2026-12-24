@@ -1,0 +1,168 @@
+layout(set=0,binding=0) uniform sampler3D lit;
+layout(set=0,binding=1) uniform sampler3D detail;
+layout(set=0,binding=2,rgba16f) writeonly uniform image2D scene;
+layout(set=0,binding=3) uniform sampler2D weather;
+#ifdef VDB_SEQUENCE
+layout(set=0,binding=4) uniform sampler3D other;
+#endif
+vec4 noise_at(vec2 uv){return textureLod(weather,uv,0.);}
+float ridge(float x,float seed){
+    vec2 q=vec2(x*.34,seed);
+    // Suppress sub-frame notches in the snow line during a camera orbit.
+    return .072*textureLod(weather,q,1.0).g+.041*textureLod(weather,q*2.11,2.0).r+
+           .016*textureLod(weather,q*4.3,3.).a+.006*textureLod(weather,q*8.41,4.).b;
+}
+vec3 background(vec3 ray){
+    float alt=max(.0,ray.y);
+    float az=atan(ray.x,-ray.z);
+    // Match at +/-PI when the camera crosses the back of the valley.
+    az=mix(az,1.8*sin(az),smoothstep(1.65,PI,abs(az)));
+    vec3 blue=mix(vec3(.17,.305,.39),vec3(.005,.019,.063),1.-exp(-alt*5.4));
+    vec3 sky=blue+vec3(.35,.119,.061)*exp(-alt*17.);
+    float h=alt+.052;
+    vec2 uv=ray.xz/h*vec2(.124,.257);
+    float footprint=512.*.257*max(.007/h,.0013/(h*h));
+    vec4 haze=textureLod(weather,uv+vec2(.00064*time,.17),max(0.,log2(footprint)));
+    float sheets=smoothstep(.34,.74,haze.r*.66+haze.g*.25+.24*haze.a);
+    sky*=1.-sheets*.81*smoothstep(.025,.16,alt);
+    float facing=max(0.,dot(ray,normalize(center()-eye)));
+    sky+=vec3(1.,.31,.057)*active_light()*(.17+sheets*.83)*pow(facing,26.)*pc.forward_gain.w;
+    float hill_light=active_light()*pow(facing,14.);
+    for(int i=0;i<3;i++){
+        float j=float(i);
+        float top=1.25*ridge(az+.11*j,.53+j*.34)-j*.039-.008;
+        float side=smoothstep(.15,.65,abs(sin(az)));
+        top+=side*(.085-.018*j);
+        float slope=ridge(az+.008+.11*j,.53+j*.34)-ridge(az+.11*j,.53+j*.34);
+        float delta=max(0.,top-ray.y);
+        vec2 fold=vec2(az+.024*j+.056*sin(az*13.+j*8.)+.22*delta,ray.y);
+        vec4 frost=textureLod(weather,fold*vec2(.67,.52),1.5);
+        vec4 crack=textureLod(weather,fold*vec2(2.66,1.71)+.019*frost.ra,2.0);
+        float snow=smoothstep(.085,.138,ray.y+.058*(frost.b-.55)+.057*(crack.b-.5)-.81*delta);
+        vec3 rock=mix(vec3(.074,.108,.15),vec3(.004,.009,.021),j*.48);
+        rock*=.30+.78*frost.g+.44*crack.a+.38*sat(.45+55.*slope)*exp(-delta*63.);
+        rock+=vec3(.135,.16,.19)*snow*(.45+crack.g);
+        rock+=vec3(.62,.172,.035)*hill_light*(1.-.34*j)*(.51+frost.g);
+        // Keep fine contours on the hazier slopes below the skyline.
+        float width=mix(.0026,.0018,sat(j));
+        float lip=top+.003*j*(crack.a-.5);
+        // Aerial perspective prevents a hard sky/snow contrast from poking
+        // through the translucent outer layers of the cap.
+        rock=mix(rock,sky,(.45-.14*j)*exp(-delta*18.));
+        sky=mix(sky,rock,1.-smoothstep(lip-width,lip+width,ray.y));
+    }
+    // Thin atmospheric glow above the waterline.
+    return sky+vec3(.047,.046,.053)*exp(-sq((ray.y+.027)*28.));
+}
+vec4 march_cloud(vec3 ray,float stop_at){
+    vec3 inv=mix(vec3(-1.),vec3(1.),greaterThanEqual(ray,vec3(0.)))/max(vec3(.000001),abs(ray));
+    vec3 a=(corner-eye)*inv;
+    vec3 b=(bounds-eye)*inv;
+    vec3 lo=min(a,b),hi=max(a,b);
+    float near_d=max(.0,max(lo.x,max(lo.y,lo.z)));
+    float far_d=min(stop_at,min(hi.x,min(hi.y,hi.z)));
+    if(near_d>=far_d||age<=0.)return vec4(0.,0.,0.,1.);
+    // Anchor sample planes to the volume center. Sliding the ray across a box
+    // edge no longer changes the phase and spacing of the entire integral.
+    float step_length=extent.x/float(total_steps);
+    float anchor=dot(corner+.5*extent-eye,ray);
+    float first=min(near_d,anchor+floor((near_d-anchor)/step_length)*step_length);
+    float T=1.;
+    vec3 rgb=vec3(0.);
+    for(float edge=first;edge<far_d;edge+=step_length){
+        float start=max(edge,near_d);
+        float end=min(edge+step_length,far_d);
+        vec3 p=eye+ray*(.5*(start+end));
+        vec3 st=map_point(p);
+#ifdef VDB_SEQUENCE
+        vec2 v=mix(textureLod(detail,st,0.).rg,textureLod(other,st,0.).rg,pc.sequence.x);
+        if(v.r>.018){
+            float d=v.r*v.r;
+            float tr=exp(-d*(end-start)*12.);
+            vec4 light=textureLod(lit,st,0.);
+            float heat=v.g/v.r;
+            float hot=smoothstep(.204,.522,heat);
+            vec3 fire=vec3(6.9*pow(hot,1.85),1.82*pow(hot,3.65),.36*pow(hot,7.));
+            fire+=vec3(5.2,4.1,2.5)*smoothstep(.50,.81,heat);
+            vec3 L=fire+vec3(.027,.041,.064)*(.22+.84*light.g)
+                   +vec3(.44,.375,.32)*light.r*(.22+.78*light.g)
+                   +vec3(1.,.168,.022)*(light.b*1.04+.078*light.a);
+#else
+        vec4 q=textureLod(lit,st,0.);
+        if(q.a>.0005){
+            float cap=smoothstep(-1.5,-.25,p.y-head_y());
+            // Bound the shear instead of stretching the grain with the age of the plume.
+            vec3 drift=vec3(.07*age,.21*age+.28*(1.-cap),-.03*age);
+            vec4 grain=textureLod(detail,(p-drift)*1.28,1.)-.5;
+            float d=q.a*max(.15,1.+(grain.g+.68*grain.b)*1.3);
+            float tr=exp(-d*(end-start)*5.8);
+            vec3 L=q.rgb/max(.003,q.a);
+            float glow=smoothstep(.6,2.,L.r);
+            L*=max(.46,1.+(.48+.53*glow)*grain.b-.36*grain.g);
+#endif
+            rgb+=L*T*(1.-tr);
+            T*=tr;
+            if(T<.002)break;
+        }
+    }
+    return vec4(rgb,T);
+}
+// A thin, short lived vapor shell. It expands across the ground and thins at the top.
+vec4 vapor(vec3 ray,float dist){
+    if(age<.12||age>4.2)return vec4(0.);
+    float radius=.34+age*3.56;
+    vec3 o=eye*vec3(1.,1.5,1.);
+    vec3 d=normalize(ray*vec3(1.,1.5,1.));
+    float u=-dot(d,o);
+    float perp=length(o+d*u);
+    float delta=radius-perp;
+    float t=u-sqrt(max(.001,radius*radius-perp*perp));
+    vec3 pos=(o+d*t)/vec3(1.,1.5,1.);
+    if(t<0.||pos.y<-.06||length(pos-eye)>dist+.08)return vec4(0.);
+    // Noise at the tangent point varies continuously as the shell crosses
+    // the sight line. The near intersection accelerates sharply here.
+    vec3 tangent=(o+d*u)/vec3(1.,1.5,1.);
+    vec4 n=textureLod(detail,tangent*.16,1.5);
+    float rim=.255*exp(-sq((delta+.24*(n.g-.5))*2.95));
+    rim*=.38+.84*textureLod(weather,tangent.xz*.18,2.2).b;
+    float base=exp(-max(0.,pos.y)*3.5)*smoothstep(-.2,.16,delta);
+    float strength=smoothstep(.15,.48,age)*(1.-smoothstep(1.7,4.,age));
+    float alpha=sat((rim+.52*base+.032*smoothstep(.0,.4,delta))*strength*(.45+.62*n.r))*smoothstep(-.01,.13,pos.y);
+    return vec4(vec3(1.3,.94,.68)*(.7+.88*active_light()),alpha);
+}
+void main(){
+    ivec2 pixel=ivec2(gl_GlobalInvocationID.xy),sz=imageSize(scene);
+    if(any(greaterThanEqual(pixel,sz)))return;
+    vec2 uv=(vec2(pixel)+.5)/vec2(sz);
+    vec3 ray=ray_at(uv);
+    float plane=eye.y/max(.0001,-ray.y);
+    float radius=length(eye.xz);
+    float coast=radius+17.+6.*noise_at(vec2(ray.x,.04)).b;
+    vec3 backdrop=background(ray);
+    vec3 bg=backdrop;
+    float water=0.;
+    if(plane<coast){
+        vec2 p=eye.xz+ray.xz*plane;
+        vec4 swell=noise_at(p*vec2(.053,.134)+.003*time);
+        float nearbank=smoothstep(6.3,9.1,length(p))*smoothstep(.52,.82,swell.r+.072*abs(p.x)+.18*swell.b);
+        nearbank*=1.-smoothstep(9.,15.,length(p));
+        water=(1.-nearbank)*(1.-smoothstep(11.,15.,length(p)));
+        bg=mix(vec3(.006,.017,.037),vec3(.0009,.002,.004),nearbank);
+        bg+=vec3(1.,.23,.032)*active_light()*.77*exp(-.43*length(p));
+        bg+=vec3(.005,.009,.012)*swell.g;
+        bg=mix(bg,backdrop,smoothstep(12.,19.,length(p)));
+    }
+    vec4 cloud=march_cloud(ray,plane);
+    vec3 col=cloud.rgb+bg*cloud.a;
+#ifdef VDB_SEQUENCE
+    vec4 shell=vec4(0.);
+#else
+    vec4 shell=vapor(ray,plane);
+#endif
+    col=mix(col,shell.xyz,shell.a*mix(.50,1.,cloud.a));
+    float align=max(.0,dot(ray,normalize(center()-eye)));
+    float halo=.063*active_light()*pow(align,36.)+3.4*pulse()*pow(align,13.);
+    col+=vec3(1.,.46,.164)*halo*pc.forward_gain.w;
+    col+=vec3(.43,.30,.16)*pulse()*pc.forward_gain.w;
+    imageStore(scene,pixel,vec4(col,water*cloud.a*(1.-shell.a)));
+}

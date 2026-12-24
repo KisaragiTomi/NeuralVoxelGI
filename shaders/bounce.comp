@@ -1,0 +1,24 @@
+layout(local_size_x=64) in;
+layout(std430,set=0,binding=1) readonly buffer Links { int link[]; };
+layout(std430,set=0,binding=2) readonly buffer Previous { vec4 prev[]; };
+#ifdef FINAL
+layout(std430,set=0,binding=3) readonly buffer Start { vec4 start[]; };
+layout(std430,set=0,binding=4) writeonly buffer Result { vec4 result[]; };
+#else
+layout(std430,set=0,binding=3) writeonly buffer Result { vec4 result[]; };
+#endif
+void main(){
+    int i=int(gl_GlobalInvocationID.x); if(i>=FACES) return;
+    int offset=int(gl_GlobalInvocationID.y)*FACES;
+    vec3 sum=vec3(0.);
+    for(int r=0;r<RAYS;++r){
+        int k=link[r*FACES+i];
+        if(k>=0) sum+=prev[offset+k].xyz*face[k].color.xyz;
+    }
+#ifdef FINAL
+    vec3 initial=start[i].xyz;
+#else
+    vec3 initial=prev[offset+i].xyz;
+#endif
+    result[offset+i]=vec4(initial+sum/float(RAYS),0);
+}

@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>云海飞行 · 动态体积云实测</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0c1522;color:#ecf3f7;font:15px/1.6 "Microsoft YaHei UI",sans-serif}main{max-width:1420px;margin:auto;padding:22px 4vw 45px}
+header,.flex,nav{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header,.flex{justify-content:space-between}header{margin-bottom:22px}h1{font-size:26px;letter-spacing:2px;margin:0}h1 span{font-size:14px;color:#a6c1d0;letter-spacing:1px;font-weight:400}
+button,select{border:1px solid #35475a;color:inherit;background:#1b2a3b;border-radius:8px;padding:7px 14px;cursor:pointer;font:inherit}button[aria-pressed=true],button:hover{background:#94e5d7;color:#142737;border-color:transparent}
+label{color:#b9cbd6}select{color:#f1f7fb}p,small{color:#9db3c4;margin:10px 0}small{display:block;font-size:13px}strong{color:#f9cc98}#watch{color:#fcd7a7}#watch:hover,#watch[aria-pressed=true]{color:#0b2226}
+figure,video{display:block;position:relative;border-radius:14px;overflow:hidden;aspect-ratio:16/9;isolation:isolate;margin:12px 0 16px;user-select:none;touch-action:none;cursor:ew-resize;background:#182738;--cut:50%}
+video{width:100%;cursor:auto}img{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}#left{clip-path:inset(0 calc(100% - var(--cut)) 0 0)}#bar{background:#ffffffd8;position:absolute;top:0;bottom:0;width:2px;left:var(--cut)}#bar:before{content:'‹  ›';position:absolute;background:#ecf7fa;color:#0a1d29;font:bold 18px/34px sans-serif;top:50%;width:34px;text-align:center;transform:translate(-50%,-50%);border-radius:50%}mark{position:absolute;top:14px;left:14px;background:#102332ec;color:#a6f0d7;padding:5px 12px;border-radius:6px}
+#rb{left:auto;right:14px;color:#ffcd86}#timing{margin:20px 0 12px}.wrap{overflow:auto}table{white-space:nowrap;width:100%;border-collapse:collapse;text-align:right;font-variant-numeric:tabular-nums}td,th{padding:10px;border-bottom:1px solid #28394a}td:first-child,th:first-child{text-align:left}th{color:#b5cfe1;font-weight:normal;font-size:14px}tr.active{background:#142a38;color:#94e5d7}tr.best td:last-child{color:#ffca8d;font-weight:bold}button:focus-visible,figure:focus-visible{outline:3px solid #ffd6a2}
+[hidden]{display:none!important}a{color:#94e5d7}#state{font-size:14px;margin:0}@media(max-width:780px){main{padding:14px}nav{gap:6px}button,select{padding:5px 8px}label{font-size:13px}#state{display:none}h1 span{display:none}}
+</style></head>
+<body><main>
+<header><h1>云海飞行　<span>GODOT RDG　/　RTX 5070</span></h1><nav id="poses"><button id="watch" aria-pressed="false">▶  飞行录像</button></nav></header>
+<div id="still">
+<div class="flex"><label>左侧　<select id="L"></select></label><p id="state">拖动分界线　·　可见云 <strong id="cover"></strong></p><label>右侧　<select id="R"></select></label></div>
+<figure id="frame" tabindex="0" role="slider" aria-label="比较分界线" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50">
+<img id="right" alt="右侧渲染"><img id="left" alt="左侧渲染"><i id="bar"></i><mark id="lb"></mark><mark id="rb"></mark>
+</figure></div>
+<div id="clip" hidden><video id="video" controls loop muted playsinline preload="none" poster="dawn_low48.png" src="../stability/original.mp4"></video>
+<p>初版演示的前 10 秒 · 640 × 360 积分 48 步，放大到 1080p · 每秒 8 个三维密度关键帧，逐帧插值</p></div>
+<div id="timing" class="flex">
+<label>GPU 测试　<select id="track">
+<option value="stream">飞行 + 密度插值</option><option value="fly">飞行 + 全量更新</option>
+<option value="camera">仅移动相机</option><option value="wind">仅风场演化</option><option value="still">完全静止</option>
+</select></label><label>输出　<select id="res"><option value="1080">1080p</option><option selected value="1440">1440p</option><option value="2160">4K</option></select></label>
+</div>
+<div class="wrap"><table>
+<thead><tr><th>模式</th><th>RGB 误差</th><th>透射率误差</th><th>密度更新</th><th>低分辨率计算</th><th>全屏绘制</th><th>GPU 合计</th></tr></thead><tbody id="rows"></tbody></table></div>
+<small id="caption"></small>
+<small>GPU 时间单位为毫秒，按固定测试轨迹统计，包含云海、天空与海面，不含界面和窗口显示。每列各取中位数，分项之和可能与合计略有出入。放大和分层方案使用固定的 640 × 360 中间纹理。仅移动相机、仅风场演化和静止三组在 1440p 测量。</small>
+<small><a href="comparison.json">画质与耗时数据</a>　·　<a href="frames.json">原始帧时间</a>　·　<a href="../stability/original.mp4">初版录像</a>　·　<a href="../stability/compare.mp4">远景稳定版对照</a></small>
+</main>
+<script>
+const data=__SKY_STATS__;
+const get=k=>document.getElementById(k);
+const poses={dawn:'晨光',drift:'低空',above:'俯瞰',sunset:'落日',blue:'晴海'};
+const modes={march24:'24 步体积云',net4:'共享网络 · 4 次',net8:'共享网络 · 8 次',mix4:'分层合成 · 4 次',mix8:'分层合成 · 8 次',low48:'低分辨率 · 48 步',ref128:'128 步参考',off:'关闭云层'};
+let pose='dawn',cut=50,video=false;
+for(const [id,s] of Object.entries(poses)){
+ const b=document.createElement('button'); b.textContent=s;b.dataset.pose=id;b.onclick=()=>{pose=id;video=false;get('video').pause();render()};get('poses').append(b);
+}
+get('watch').onclick=()=>{video=!video;render();if(video)get('video').play().catch(()=>{});else get('video').pause()};
+for(const id of ['L','R']){
+ for(const [key,s] of Object.entries(modes))get(id).add(new Option(s,key));
+ get(id).value=id==='L'?'march24':'low48';get(id).onchange=render;
+}
+get('track').onchange=get('res').onchange=render;
+function render(){
+ get('still').hidden=video;get('clip').hidden=!video;
+ get('watch').textContent=video?'返回对照':'▶  飞行录像';
+ for(const b of get('poses').children)b.setAttribute('aria-pressed',video?b.id==='watch':b.dataset.pose===pose);
+ for(const [id,key,tag] of [['L','left','lb'],['R','right','rb']]){
+  const mode=get(id).value;get(key).src=pose+'_'+mode+'.png';get(tag).textContent=modes[mode];
+ }
+ get('cover').textContent=(data.images[pose].coverage*100).toFixed(1)+'%';
+ const track=get('track').value, fixed=!['stream','fly'].includes(track);
+ get('res').disabled=fixed;if(fixed)get('res').value='1440';
+ const costs=data.ms[track+'_'+get('res').value],quality=video?data.motion:data.images[pose];
+ const best=Math.min(...Object.keys(data.motion).filter(k=>k in costs).map(k=>costs[k].ms));
+ const rows=[];
+ for(const [key,name] of Object.entries(modes)){
+  const cost=costs[key],err=quality[key];
+  const active=video?key==='low48':[get('L').value,get('R').value].includes(key);
+  const numbers=['density','planes','draw','ms'].map(k=>'<td>'+(cost[k]<.001?'—':cost[k].toFixed(3))+'</td>').join('');
+  rows.push('<tr class="'+(active?'active ':'')+(cost.ms===best?'best':'')+'"><td>'+name+'</td><td>'+(err?err.mae.toFixed(2):'—')+'</td><td>'+(err?err.t_mae.toFixed(5):'—')+'</td>'+numbers+'</tr>');
+ }
+ get('rows').innerHTML=rows.join('');
+ get('caption').textContent=(video?'误差取自独立的 16 帧 960 × 540 飞行片段。':'误差取自所选机位的 1080p 渲染图。')+'均使用全量密度，按可见云区域比较 128 步参考。RGB 误差按 0–255 计，透射率误差按 0–1 计。切换 GPU 测试只改变计时列。';
+}
+const frame=get('frame');
+function place(x){cut=Math.max(0,Math.min(100,x));frame.style.setProperty('--cut',cut+'%');frame.setAttribute('aria-valuenow',Math.round(cut))}
+function move(e){const r=frame.getBoundingClientRect();place(100*(e.clientX-r.left)/r.width)}
+frame.onpointerdown=e=>{frame.setPointerCapture(e.pointerId);move(e)};
+frame.onpointermove=e=>{if(frame.hasPointerCapture(e.pointerId))move(e)};
+frame.onkeydown=e=>{if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();place(cut+(e.key==='ArrowLeft'?-3:3))}};
+render();
+</script></body></html>

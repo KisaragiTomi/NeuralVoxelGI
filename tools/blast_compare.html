@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>核爆云 · 体积渲染实测</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0f141c;color:#ecf3f7;font:15px/1.6 "Microsoft YaHei UI",sans-serif}main{max-width:1420px;margin:auto;padding:22px 4vw 45px}
+header,.flex,nav{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header,.flex{justify-content:space-between}header{margin-bottom:22px}h1{font-size:26px;letter-spacing:2px;margin:0}h1 span{font-size:14px;color:#a6c1d0;letter-spacing:1px;font-weight:400}
+button,select{border:1px solid #35475a;color:inherit;background:#1b2a3b;border-radius:8px;padding:7px 14px;cursor:pointer;font:inherit}button[aria-pressed=true],button:hover{background:#ffba77;color:#142737;border-color:transparent}
+label{color:#b9cbd6}select{color:#f1f7fb}p,small{color:#9db3c4;margin:10px 0}small{display:block;font-size:13px}strong{color:#f9cc98}#watch{color:#fcd7a7}#watch:hover,#watch[aria-pressed=true]{color:#0b2226}
+figure,video{display:block;position:relative;border-radius:14px;overflow:hidden;aspect-ratio:16/9;isolation:isolate;margin:12px 0 16px;user-select:none;touch-action:none;cursor:ew-resize;background:#182738;--cut:50%}
+video{width:100%;cursor:auto}img{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}#left{clip-path:inset(0 calc(100% - var(--cut)) 0 0)}#bar{background:#ffffffd8;position:absolute;top:0;bottom:0;width:2px;left:var(--cut)}#bar:before{content:'‹  ›';position:absolute;background:#ecf7fa;color:#0a1d29;font:bold 18px/34px sans-serif;top:50%;width:34px;text-align:center;transform:translate(-50%,-50%);border-radius:50%}mark{position:absolute;top:14px;left:14px;background:#102332ec;color:#a6f0d7;padding:5px 12px;border-radius:6px}
+#rb{left:auto;right:14px;color:#ffcd86}#timing{margin:20px 0 12px}.wrap{overflow:auto}table{white-space:nowrap;width:100%;border-collapse:collapse;text-align:right;font-variant-numeric:tabular-nums}td,th{padding:10px;border-bottom:1px solid #28394a}td:first-child,th:first-child{text-align:left}th{color:#b5cfe1;font-weight:normal;font-size:14px}tr.active{background:#142a38;color:#ffba77}tr.best td:last-child{color:#ffca8d;font-weight:bold}button:focus-visible,figure:focus-visible{outline:3px solid #ffd6a2}
+[hidden]{display:none!important}a{color:#ffba77}#state{font-size:14px;margin:0}@media(max-width:780px){main{padding:14px}nav{gap:6px}button,select{padding:5px 8px}label{font-size:13px}#state{display:none}h1 span{display:none}}
+
+#poses{margin:6px 0 16px}video{cursor:auto}figure{margin:12px 0 8px}header{margin-bottom:10px}h2{font-size:18px;margin:20px 0 6px}nav a{padding:5px 11px;border:1px solid #45535e;border-radius:7px;color:#fac791;text-decoration:none}
+</style></head>
+<body><main>
+<header><h1>核爆云　<span>GODOT RDG　/　RTX 5070</span></h1>
+<nav><a href="blast.mp4">完整录像 · 含强光</a><a href="orbit.mp4">环绕慢镜头 · 跳过起爆</a></nav></header>
+<nav id="poses"></nav>
+<div class="flex"><label>左图　<select id="L"></select></label><p id="state">拖动分界线查看 1080p 画质</p><label>右图　<select id="R"></select></label></div>
+<figure id="frame" tabindex="0" role="slider" aria-label="比较分界线" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50">
+<img id="right" alt="右图"><img id="left" alt="左图"><i id="bar"></i><mark id="lb"></mark><mark id="rb"></mark></figure>
+<h2 id="stage"></h2>
+<div class="wrap"><table><thead><tr><th>输出与画质</th><th>积分分辨率</th><th>RGB 误差</th><th>体积与光照</th><th>积分</th><th>后处理</th><th>总耗时</th><th>总耗时 P90</th></tr></thead><tbody id="rows"></tbody></table></div>
+<small>GPU 时间单位为毫秒，每个配置 60 帧。各项单独取中位数，总耗时按完整区间计算，不含窗口显示和界面。画质误差在画面中央 960 × 864 区域内对照 576 步参考图，以 0–255 的 RGB 平均绝对误差表示。步数以横穿一次体积宽度计算，实际采样数随路径长度而变。1440p 和 4K 仅测耗时。</small>
+<small>虚构场景的程序化视觉特效。<a href="results.json">测量数据</a>　<a href="orbit.png">侧上方视角</a>　<a href="frames.json">原始 GPU 时长</a></small>
+</main><script>
+const data=__BLAST_DATA__;
+const poses={quiet:'静场',flash:'起爆',fire:'火球上升',roll:'云冠翻卷',crown:'烟柱成形',ash:'余烬'};
+const modes={fast:'快速 · 128 步',balanced:'均衡 · 208 步',fine:'精细 · 288 步',ref:'参考 · 576 步'};
+const names={fast:'1080p 快速',balanced:'1080p 均衡',fine:'1080p 精细',qhd:'1440p 均衡',uhd:'4K 均衡'};
+const sizes=['960 × 540','1280 × 720','1920 × 1080','1706 × 960','2560 × 1440'];
+const get=k=>document.getElementById(k);
+let pose='crown',cut=50;
+for(const [key,name] of Object.entries(poses)){
+ const b=document.createElement('button');b.dataset.key=key;b.textContent=name;b.onclick=()=>{pose=key;render()};get('poses').append(b)
+}
+for(const id of ['L','R']){
+ for(const [key,name] of Object.entries(modes))get(id).add(new Option(name,key))
+ get(id).value=id==='L'?'balanced':'fine';get(id).onchange=render
+}
+function render(){
+ for(const b of get('poses').children)b.setAttribute('aria-pressed',b.dataset.key===pose)
+ for(const [id,target,tag] of [['L','left','lb'],['R','right','rb']]){
+  const q=get(id).value;get(target).src=pose+'_'+q+'.png';get(tag).textContent=modes[q]
+ }
+ get('stage').textContent=poses[pose]+'　/　渲染开销';
+ get('rows').innerHTML=Object.keys(names).map((k,i)=>{
+   const d=data.timing[pose][k],a=data.image[pose][k],on=[get('L').value,get('R').value].includes(k)
+   const cells=['field','trace','post','median','p90'].map(key=>'<td>'+d[key].toFixed(3)+'</td>').join('')
+   return '<tr class="'+(on?'active':'')+'"><td>'+names[k]+'</td><td>'+sizes[i]+'</td><td>'+(a?a.mae.toFixed(3):'—')+'</td>'+cells+'</tr>'
+ }).join('')
+}
+const frame=get('frame');
+function place(x){cut=Math.max(0,Math.min(100,x));frame.style.setProperty('--cut',cut+'%');frame.setAttribute('aria-valuenow',Math.round(cut))}
+function move(e){const r=frame.getBoundingClientRect();place(100*(e.clientX-r.left)/r.width)}
+frame.onpointerdown=e=>{frame.setPointerCapture(e.pointerId);move(e)};
+frame.onpointermove=e=>{if(frame.hasPointerCapture(e.pointerId))move(e)};
+frame.onkeydown=e=>{if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();place(cut+(e.key==='ArrowLeft'?-3:3))}};
+render();
+</script></body></html>

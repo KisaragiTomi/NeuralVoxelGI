@@ -1,0 +1,10 @@
+// Interpolate in 3D, before light queries. Both paths use identical
+// trilinear 3D lookups and shadowing in the rendering stage.
+layout(set=0,binding=0,r8) readonly uniform image3D a;
+layout(set=0,binding=1,r8) readonly uniform image3D b;
+layout(set=0,binding=2,r8) writeonly uniform image3D field;
+void main(){
+    ivec3 pos=ivec3(gl_GlobalInvocationID);
+    float d=mix(imageLoad(a,pos).r,imageLoad(b,pos).r,fract(seconds*8.));
+    imageStore(field,pos,vec4(d));
+}

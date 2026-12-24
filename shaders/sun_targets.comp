@@ -1,0 +1,6 @@
+layout(local_size_x=64) in;
+layout(std430,set=0,binding=3) writeonly buffer Directional { float values[]; };
+void main() {
+    int i=int(gl_GlobalInvocationID.x), l=int(gl_GlobalInvocationID.y);
+    if(i<FACES) values[l*FACES+i]=direct_light(face[i],sun[l].xyz).x/1.70;
+}

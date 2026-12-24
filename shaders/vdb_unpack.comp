@@ -1,0 +1,24 @@
+#version 450
+// Each block is a 4x4x4 cube. The two 32-bit masks select its RG pairs.
+layout(local_size_x=64) in;
+layout(set=0,binding=0,std430) readonly buffer Frame { uint data[]; };
+layout(set=0,binding=1,rg8) writeonly uniform image3D volume;
+void main(){
+    uint block=gl_WorkGroupID.x+256u*gl_WorkGroupID.y;
+    if(block>=data[0])return;
+    uint h=4u+block*4u;
+    uint id=data[h];
+    uint lane=gl_LocalInvocationIndex;
+    uint m=data[h+2u+lane/32u];
+    uint bit=1u<<(lane&31u);
+    if((m&bit)==0u || id>=88u*88u*88u)return;
+    uint j=data[h+1u]+bitCount(m&(bit-1u));
+    if(lane>=32u)j+=bitCount(data[h+2u]);
+    if(j>=data[1])return;
+    uint word=data[4u+data[0]*4u+j/2u]>>((j&1u)*16u);
+    vec3 p=vec3(id%88u,(id/88u)%88u,id/7744u)*4.+vec3(lane%4u,lane/4u%4u,lane/16u);
+    float density=.01*(exp2(float(word&255u)/25.5)-1.);
+    float w=sqrt(1.-exp(-1.6*density));
+    float temp=float((word>>8u)&255u)/255.;
+    imageStore(volume,ivec3(p),vec4(w,w*temp,0.,0.));
+}

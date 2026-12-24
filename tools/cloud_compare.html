@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>日光庭院 · 云层对照</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0a141e;color:#e8f2f8;font:15px/1.55 "Microsoft YaHei UI",sans-serif}
+main{max-width:1440px;padding:24px 3vw;margin:auto}header,section,nav{display:flex;align-items:center;flex-wrap:wrap;gap:10px}header{justify-content:space-between;margin-bottom:18px}h1{margin:0;font-size:24px}h1 span{color:#80e0c3}p{color:#acbdc9;margin:8px 0}
+button,select{background:#162936;color:#deebf3;border:1px solid #274456;padding:8px 15px;font:inherit;border-radius:8px;cursor:pointer}button[aria-pressed=true]{background:#80e0c3;color:#072729;border-color:transparent}
+figure{position:relative;aspect-ratio:16/9;overflow:hidden;isolation:isolate;margin:14px 0;border:1px solid #2d414d;border-radius:12px;user-select:none;touch-action:none;cursor:ew-resize;--cut:50%}
+img{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}#left{clip-path:inset(0 calc(100% - var(--cut)) 0 0)}#bar{background:#ffffffd8;position:absolute;top:0;bottom:0;width:2px;left:var(--cut)}
+#bar:before{content:'‹  ›';position:absolute;background:#ecf7fa;color:#0a1d29;font:bold 18px/34px sans-serif;top:50%;width:34px;text-align:center;transform:translate(-50%,-50%);border-radius:50%}
+mark{position:absolute;top:15px;left:15px;background:#102332ec;color:#a6f0d7;padding:5px 12px;border-radius:6px}
+#rb{left:auto;right:15px;color:#ffcd86}label{color:#adc3cf}section{justify-content:space-between;gap:18px}strong{color:#e7f0fa;font-weight:600}table{border-collapse:collapse;width:100%;margin-top:20px;text-align:right;font-variant-numeric:tabular-nums}td,th{padding:10px 8px;border-bottom:1px solid #203446}td:first-child,th:first-child{text-align:left}th{color:#91aabd;font-weight:normal}small{display:block;color:#8ca7b9;margin:13px 0}
+</style></head>
+<body><main>
+<header><h1><span>日光庭院</span>　整段射线神经云</h1><nav id="poses"></nav></header>
+<section><label>左侧　<select id="L"></select></label><p>左右拖动分界线，比较同一条视线的结果</p><label>右侧　<select id="R"></select></label></section>
+<figure id="frame" tabindex="0" role="slider" aria-label="比较分界线" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50">
+<img id="right" alt="右侧云层"><img id="left" alt="左侧云层"><i id="bar"></i><mark id="lb"></mark><mark id="rb"></mark>
+</figure>
+<div id="values"></div>
+<small>RTX 5070 · Godot RDG · Vulkan · 两倍 MSAA。画质来自 1080p 实拍帧，与 128 步在可见云区域比较，按 8 位 RGB 统计。耗时为同机位开云与关云的 GPU 中位数之差，每种配置 80 帧。侧视、俯视与低角度只评测画质。</small>
+</main>
+<script>
+const data=__RAY_RESULTS__;
+const get=id=>document.getElementById(id);
+const labels={march24:'24 步',compact:'神经云 · 轻量',fine:'神经云 · 精细',ref128:'128 步参考',off:'关闭云层'};
+const poses={wide:'庭院全景',close:'云层特写',side:'侧视',top:'俯视',low:'低角度'};
+let pose='close',cut=50;
+for(const [k,s] of Object.entries(poses)){
+ const b=document.createElement('button');b.textContent=s;b.dataset.pose=k;b.onclick=()=>{pose=k;render()};get('poses').append(b);
+}
+for(const id of ['L','R']){
+ const menu=get(id);for(const [k,s] of Object.entries(labels))menu.add(new Option(s,k));
+ menu.value=id==='L'?'march24':'fine';menu.onchange=render;
+}
+function render(){
+ for(const b of get('poses').children)b.setAttribute('aria-pressed',b.dataset.pose===pose);
+ for(const [id,target,tag] of [['L','left','lb'],['R','right','rb']]){
+  const k=get(id).value;get(target).src=pose+'_'+k+'.png';get(tag).textContent=labels[k];
+ }
+ const list=Object.keys(data.ms).filter(s=>s.endsWith('_'+pose)).sort((a,b)=>parseInt(a)-parseInt(b));
+ let html='<p>云覆盖约 <strong>'+(data[pose].coverage*100).toFixed(1)+'%</strong></p><table><thead><tr><th>模式</th><th>平均绝对误差</th><th>P95 误差</th>';
+ for(const res of list)html+='<th>'+parseInt(res)+'p 增量</th>';
+ html+='</tr></thead><tbody>';
+ for(const k of ['march24','compact','fine']){
+  const v=data[pose][k];html+='<tr><td>'+labels[k]+'</td><td>'+v.mae.toFixed(2)+'</td><td>'+v.p95.toFixed(1)+'</td>';
+  for(const res of list)html+='<td>'+data.ms[res][k].toFixed(3)+' ms</td>';
+  html+='</tr>';
+ }
+ get('values').innerHTML=html+'</tbody></table>';
+}
+const frame=get('frame');
+function apply(x){
+ cut=Math.max(0,Math.min(100,x));frame.style.setProperty('--cut',cut+'%');frame.setAttribute('aria-valuenow',Math.round(cut));
+}
+function move(e){const r=frame.getBoundingClientRect();apply(100*(e.clientX-r.left)/r.width);}
+frame.onpointerdown=e=>{frame.setPointerCapture(e.pointerId);move(e)};
+frame.onpointermove=e=>{if(frame.hasPointerCapture(e.pointerId))move(e)};
+frame.onkeydown=e=>{if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();apply(cut+(e.key==='ArrowLeft'?-3:3))}};
+render();
+</script></body></html>

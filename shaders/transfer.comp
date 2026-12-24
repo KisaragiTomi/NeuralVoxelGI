@@ -1,0 +1,42 @@
+#version 450
+// Each texel describes two adjacent sublayers in a view-aligned footprint.
+// Only this cache build samples the 3D density. The network handles ordering.
+layout(local_size_x=8,local_size_y=8) in;
+layout(set=0,binding=0) uniform sampler3D source_density;
+layout(set=0,binding=1,rgba8) writeonly uniform image2D planes;
+layout(push_constant,std430) uniform Params {
+    vec4 view;
+    vec4 sun;
+} pc;
+const vec3 size_world=vec3(144.,24.,108.);
+float density(vec3 p){return textureLod(source_density,p,0.).r;}
+void main(){
+    ivec2 pixel=ivec2(gl_GlobalInvocationID.xy);
+    int slab=int(gl_GlobalInvocationID.z);
+    int count=int(pc.view.w);
+    ivec2 dims=imageSize(planes)/ivec2(1,count);
+    if(any(greaterThanEqual(pixel,dims))) return;
+    vec2 center=(vec2(pixel)+.5-(vec2(dims)-vec2(256.,192.))*.5)/vec2(256.,192.);
+    vec2 slope=pc.view.xz/pc.view.y*(size_world.y/size_world.xz)/float(count);
+    vec3 dl=pc.sun.xyz/size_world;
+    vec4 result=vec4(0.);
+    int samples=48/count;
+    if(all(lessThan(abs(center-.5),.5+.5*abs(slope)))){
+        for(int half_id=0;half_id<2;++half_id){
+            vec2 sums=vec2(0.);
+            for(int j=0;j<samples/2;++j){
+                float a=(float(j)+.5)/float(samples)+.5*float(half_id);
+                vec2 xz=center+slope*(a-.5);
+                vec3 p=vec3(xz.x,(float(slab)+a)/float(count),xz.y);
+                float d=density(p);
+                if(d>.002){
+                    float optical=3.*density(p+1.8*dl)+4.*density(p+5.2*dl)+7.*density(p+11.*dl);
+                    sums+=vec2(d,d*exp(-.18*optical));
+                }
+            }
+            if(half_id==0) result.xy=sums;
+            else result.zw=sums;
+        }
+    }
+    imageStore(planes,pixel+ivec2(0,slab*dims.y),result*(2./float(samples)));
+}

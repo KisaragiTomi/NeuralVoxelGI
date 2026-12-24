@@ -1,0 +1,44 @@
+layout(set=0,binding=0) uniform sampler3D field;
+layout(set=0,binding=1,rgba16f) writeonly uniform image3D lit;
+float density(vec3 p){return textureLod(field,map_point(p),0.).x;}
+float visibility(vec3 p,vec3 l){
+    float v=.08*density(p+.065*l)+.108*density(p+.16*l)+.18*density(p+.30*l)
+           +.32*density(p+.56*l)+.55*density(p+.97*l)+.86*density(p+1.68*l);
+    return exp(-4.1*v);
+}
+vec3 fire(float temp){
+    float red=pow(temp,3.);
+    return vec3(9.4*red,2.95*red*red*temp,1.33*red*red*red*red*red)*smoothstep(.12,.65,temp);
+}
+void main(){
+    ivec3 cell=ivec3(gl_GlobalInvocationID);
+    vec3 p=corner+(vec3(cell)+.5)/vec3(imageSize(lit))*extent;
+    vec4 d=texelFetch(field,cell,0);
+    if(d.r<.002){
+        imageStore(lit,cell,vec4(0.));
+        return;
+    }
+    vec3 f=center()-p;
+    float cavity=exp(-1.85*(density(p+vec3(.10,.15,.0))+density(p+vec3(-.2,.32,.15))));
+    float r=max(.02,length(f));
+    float sun=visibility(p,sun_dir);
+    float core=visibility(p,f/r);
+    float tau=sat(d.g*.90+.18*d.a+.08*(.4-d.r));
+    float ash=1.-smoothstep(.15,.85,tau);
+    vec3 ambient=mix(vec3(.004,.006,.011),vec3(.033,.047,.074),sat(.17+p.y*.115));
+    ambient+=vec3(.58,.47,.37)*sun*(.34+.38*sat(p.y/4.))+vec3(.06,.09,.12)*cavity;
+    ambient*=mix(1.,.88,d.b)*(.65+.48*cavity);
+    ambient+=vec3(.32,.41,.46)*(1.-smoothstep(.03,.19,d.x))*sun;
+    float back=exp(-.56*max(0.,r-.7*spread()))*(.22+1.65*core);
+    vec3 scattering=vec3(1.,.182,.022)*active_light()*(back*1.35+.022)*(.55+.54*cavity);
+    float internal=(1.-ash)*(.65+.35*d.a);
+    // A single newly occupied cell should not light up like the interior.
+    // Four trilinear probes cover the surrounding cells symmetrically.
+    vec3 h=.5*extent/vec3(imageSize(lit));
+    float support=.25*(density(p+h)+density(p+h*vec3(1.,-1.,-1.))+
+        density(p+h*vec3(-1.,1.,-1.))+density(p+h*vec3(-1.,-1.,1.)));
+    float fill=smoothstep(.015,.23,support);
+    vec3 emission=fire(tau)*internal*(.78+3.*pulse())*mix(.17,1.,fill);
+    vec3 color=ambient*(.54+.46*ash)+scattering+emission;
+    imageStore(lit,cell,vec4(color*d.r,d.r));
+}

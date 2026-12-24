@@ -1,0 +1,8 @@
+{
+  "culled_passes": 0,
+  "device": "NVIDIA GeForce RTX 5070",
+  "passes": 4,
+  "placed_buffers": 8,
+  "transient_buffers": 9,
+  "wall_ms_with_upload_sync_readback": 49.032
+}

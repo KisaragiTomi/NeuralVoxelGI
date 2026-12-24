@@ -1,0 +1,29 @@
+layout(set=0,binding=0) uniform sampler3D even_frame;
+layout(set=0,binding=1) uniform sampler3D odd_frame;
+layout(set=0,binding=2,rgba8) writeonly uniform image3D light_grid;
+vec2 volume(vec3 p) {
+    return mix(textureLod(even_frame,p,0.).rg,textureLod(odd_frame,p,0.).rg,pc.sequence.x);
+}
+float rho(vec3 p){
+    float w=volume(p).r;
+    return w*w;
+}
+float energy(vec3 p){
+    vec2 q=volume(p);
+    return q.r*smoothstep(.179,.402,q.g/max(q.r,.002));
+}
+void main(){
+    ivec3 id=ivec3(gl_GlobalInvocationID);
+    vec3 uv=(vec3(id)+.5)/vec3(imageSize(light_grid));
+    vec3 s=sun_dir/extent;
+    float tau=.056*rho(uv+.043*s)+.09*rho(uv+.116*s)+.14*rho(uv+.235*s)
+        +.22*rho(uv+.41*s)+.39*rho(uv+.72*s)+.71*rho(uv+1.26*s)
+        +1.1*rho(uv+2.1*s)+1.5*rho(uv+3.5*s);
+    float sky=.21*rho(uv+vec3(.01,.019,0.))+.56*rho(uv+vec3(-.015,.055,.016))+
+        .85*rho(uv+vec3(0.,.13,-.028));
+    vec3 a=vec3(.021,.013,.019);
+    float glow=.25*(energy(uv+a)+energy(uv+a*vec3(1.,-1.,-1.))+
+                     energy(uv+a*vec3(-1.,1.,-1.))+energy(uv+a*vec3(-1.,-1.,1.)));
+    float core=energy(mix(uv,vec3(.5,uv.y,.5),.26));
+    imageStore(light_grid,id,vec4(exp(-12.*tau),exp(-4.8*sky),glow,core));
+}

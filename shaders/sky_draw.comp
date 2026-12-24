@@ -1,0 +1,64 @@
+layout(set=0,binding=1) uniform sampler2D weather;
+#if LAYERS>0
+layout(set=0,binding=2) uniform sampler2D atlas;
+vec4 fetch_layer(vec2 uv,int layer){
+    vec2 sz=vec2(textureSize(atlas,0))/vec2(1.,LAYERS);
+    vec2 tc=clamp(uv*sz-offsets[layer],vec2(.5),sz-.5);
+    return textureLod(atlas,(tc+vec2(0.,float(layer)*sz.y))/(sz*vec2(1.,LAYERS)),0.);
+}
+#endif
+layout(set=0,binding=4,rgba16f) writeonly uniform image2D result;
+// Angular footprint projected onto a horizontal plane. Limit only the
+// background frequencies finer than an output pixel, not the cloud opacity.
+float plane_lod(float scale,float denom){
+#ifdef FILTER_SKY
+    float texel_rate=2.*pc.up_extent.w*512.*scale/float(imageSize(result).y);
+    return clamp(log2(texel_rate/max(denom*denom,1.e-6)),0.,9.);
+#else
+    return 0.;
+#endif
+}
+// Display transform shared by every variant. Inputs remain linear premultiplied RGB and T.
+vec3 shade(vec3 r,vec4 raw){
+    float facing=clamp(dot(r,sun),0.,1.);
+    float warm=1.-smoothstep(.20,.70,sun.y);
+    vec3 solar=mix(vec3(1.,.98,.92),vec3(1.,.73,.46),warm);
+    vec3 haze=mix(vec3(.68,.80,.93),vec3(1.,.68,.46),warm*(.28+.72*facing));
+    float elevation=max(0.,r.y);
+    vec3 zenith=mix(vec3(.11,.32,.59),vec3(.055,.13,.35),warm);
+    vec3 sky=mix(haze,zenith,pow(1.-exp(-3.5*elevation),.77));
+    vec2 cirrus_uv=r.xz/(elevation+.07)*vec2(.028,.054);
+    float wisps=textureLod(weather,cirrus_uv+vec2(seconds*.0008,.08),plane_lod(.054,elevation+.07)).a;
+    sky=mix(sky,vec3(1.,.95,.92),.16*smoothstep(.52,.86,wisps)*smoothstep(.035,.3,elevation));
+    float glare=exp(9.*(facing-1.))*.19+exp(112.*(facing-1.))*.61;
+    sky+=solar*glare;
+    sky=mix(sky,vec3(1.35,1.25,.98),smoothstep(.99977,.99991,facing));
+    if(r.y>=0.)return sky;
+    vec2 sea_uv=(eye.xz+r.xz*((eye.y+1.9)/-r.y))/tile_km;
+    vec4 noise=textureLod(weather,sea_uv,plane_lod((eye.y+1.9)/tile_km,-r.y));
+    vec3 ocean=mix(vec3(.033,.16,.24),vec3(.07,.35,.43),noise.b);
+    ocean+=solar*exp(-84.*dot(r.xz-sun.xz,r.xz-sun.xz)-4.*abs(r.y+sun.y))*smoothstep(.1,.8,noise.a);
+    vec3 base=mix(haze,ocean,smoothstep(.008,.49,-r.y)*.86);
+    float a=clamp(1.-raw.w,0.,1.);
+    vec3 lum=raw.rgb/max(a,1.e-4);
+    float intensity=dot(lum,vec3(.40,.51,.09));
+    float lit=smoothstep(.485,.967,intensity);
+    vec3 shade_color=mix(vec3(.20,.32,.52),vec3(.20,.211,.39),warm);
+    vec3 cloud=mix(shade_color,mix(vec3(1.,.994,.98),vec3(1.10,.867,.689),warm),lit);
+    cloud+=.11*(lum-intensity)+solar*glare*.46*(.16+.84*lit);
+    float dist=(eye.y-depth_km*.6)/max(.02,-r.y);
+    float visible=smoothstep(.025,.105,-r.y)*exp(-max(0.,dist-1.)*pc.sun_haze.w);
+    return mix(sky,mix(base,cloud,visible*a)+solar*glare*.16,smoothstep(0.,.084,-r.y));
+}
+void main(){
+    ivec2 pixel=ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size=imageSize(result);
+    if(any(greaterThanEqual(pixel,size)))return;
+    vec2 uv=(vec2(pixel)+.5)/vec2(size);
+    vec3 ray=ray_at(uv);
+    vec4 value=vec4(0.,0.,0.,1.);
+    if(ray.y<-.025){
+        RAY_EXPRESSION
+    }
+    imageStore(result,pixel,vec4(clamp(shade(ray,value),0.,1.),value.w));
+}

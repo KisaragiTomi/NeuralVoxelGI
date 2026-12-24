@@ -1,0 +1,15 @@
+layout(set=0,binding=0) uniform sampler2D src;
+layout(set=0,binding=1,rgba16f) writeonly uniform image2D dst;
+void main(){
+    ivec2 pixel=ivec2(gl_GlobalInvocationID.xy),sz=imageSize(dst);
+    if(any(greaterThanEqual(pixel,sz)))return;
+    vec2 uv=(vec2(pixel)+.5)/vec2(sz);
+    vec2 p=.58/vec2(sz);
+    vec3 L=.25*textureLod(src,uv,0.).rgb;
+    L+=.1875*(textureLod(src,uv+p,0.).rgb+textureLod(src,uv-p,0.).rgb+
+        textureLod(src,uv+vec2(p.x,-p.y),0.).rgb+textureLod(src,uv+vec2(-p.x,p.y),0.).rgb);
+#ifdef HIGHLIGHTS
+    L*=smoothstep(.38,1.48,max(L.r,max(L.g,L.b)));
+#endif
+    imageStore(dst,pixel,vec4(L,1.));
+}

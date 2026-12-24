@@ -1,0 +1,9 @@
+{
+  "max_pytorch_delta": 0.000000536441802978516,
+  "max_sun_delta": 0.00000211596488952637,
+  "ok": true,
+  "passes": 2,
+  "rmse": 0.0183480183499549,
+  "sun_rmse": 0.0380320648154233,
+  "wall_ms_with_upload_sync_readback": 61.724
+}

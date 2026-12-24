@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; media-src data:; img-src data:; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>Neural Voxel GI · 渲染演示</title>
+<style>
+:root{color-scheme:dark;--ink:#e9eff6;--soft:#a2b3c3;--dim:#718598;--line:#2d3c49;--mint:#70e2c7;--sky:#96c9ff}
+*{box-sizing:border-box}body{margin:0;background:#0c1118;color:var(--ink);font:15px/1.55 system-ui,"Microsoft YaHei",sans-serif}
+main{max-width:1512px;margin:auto;padding:0 clamp(16px,4vw,62px) 32px}header,nav,.row,.tools,.links,.sw,.lbl{display:flex;align-items:center;gap:12px}
+header,.row,.tools{justify-content:space-between}header{padding:22px 0}header b{font-weight:640;font-size:22px;letter-spacing:-.4px}
+header span,.code,footer,.number,.fact{font:13px/1.6 Consolas,monospace;letter-spacing:1px;color:var(--soft)}
+nav{border-block:1px solid var(--line);gap:clamp(6px,1vw,22px);overflow-x:auto;scrollbar-width:thin}
+button,select,a{font:inherit;cursor:pointer;color:var(--ink);border:1px solid var(--line);background:#17222d;border-radius:7px;padding:7px 14px;text-decoration:none}
+a:hover,button:hover,select:hover{border-color:var(--mint);color:var(--mint)}
+nav button{flex:1 0 auto;border-radius:0;padding:15px 5px;background:none;border:0;border-bottom:2px solid transparent;color:var(--soft);font-size:15px}
+nav button.active{border-color:var(--mint);color:var(--mint)}.number{font-size:12px;margin-right:7px;color:var(--dim)}.active .number{color:var(--mint)}
+a.primary{background:var(--mint);color:#09241c;border-color:var(--mint)}:focus-visible{outline:2px solid #fff;outline-offset:2px}
+h1{font-size:clamp(23px,2.1vw,34px);line-height:1.3;margin:0 0 7px}p{color:var(--soft);margin:0}.code{font-weight:600;color:var(--mint);font-size:13px}
+.row{padding:22px 0 17px;align-items:flex-end;flex-wrap:wrap}.fact{color:var(--soft);letter-spacing:0}.meta{text-align:right}
+.tools{margin-bottom:14px;flex-wrap:wrap}.tools>div{flex-wrap:wrap}.tools label{color:var(--soft);font-size:14px}
+.sw .labelA{color:var(--mint)}.sw .labelB{color:var(--sky)}select{max-width:100%;font-size:14px;padding:8px 25px 8px 12px}
+#stage{--split:50%;position:relative;background:#080d12;overflow:hidden;isolation:isolate;border-radius:10px;box-shadow:0 0 0 1px var(--line);width:100%;height:min(63vh,800px);min-height:320px;display:grid;place-items:center}
+#stage:fullscreen{height:100vh;border-radius:0}#stage img,video{position:absolute;width:100%;height:100%;object-fit:contain;inset:0;display:block}
+#after{clip-path:inset(0 0 0 var(--split))}#rule{position:absolute;left:var(--split);width:2px;inset-block:0;transform:translateX(-50%);background:#fff;box-shadow:0 0 3px #0009;pointer-events:none}
+#rule:after{content:'‹  ›';position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);font:700 20px/36px system-ui;white-space:pre;text-align:center;width:36px;border-radius:50%;box-shadow:0 1px 6px #0018;color:#162230;background:white}
+#slider{margin:0;position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:ew-resize;touch-action:pan-y}
+#stage:has(#slider:focus-visible){box-shadow:0 0 0 2px var(--mint)}.tag{pointer-events:none;position:absolute;bottom:15px;background:#09131fec;border-radius:5px;padding:5px 11px;box-shadow:0 1px 4px #0003;font-size:13px}
+#tagA{left:15px;color:var(--mint)}#tagB{right:15px;color:var(--sky)}
+#source{width:min(560px,90%);padding:28px 0}#source h2{font-size:30px;line-height:1.3;margin:10px 0 24px}.links{gap:14px;flex-wrap:wrap}
+footer{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;margin-top:16px;letter-spacing:0;font-size:13px}
+[hidden]{display:none!important}#warning{color:#ffc382}
+@media(max-width:900px){.meta,header .version{display:none}.tools .sw{gap:6px}.sw select{max-width:35vw;padding-right:3px}.row{padding:17px 0}.tools{gap:8px}#stage{min-height:0;height:58vw}#stage.credit{height:300px}#stage.credit h2{font-size:24px}header{padding:14px 0}.tag{font-size:12px;padding:4px 7px}#tagA{left:5px;bottom:4px}#tagB{right:5px;bottom:4px}}
+</style></head>
+<body><main>
+<header><div class="lbl"><svg width="35" height="37" viewBox="0 0 36 38" aria-hidden="true"><path fill="#8cf2d6" d="M18 1 34 10 18 19 2 10Z"/><path fill="#519ab4" d="M2 12 17 21V37L2 28Z"/><path fill="#2c8b7b" d="M19 21 34 12V28L19 37Z"/></svg><b>Neural Voxel GI</b></div><span class="version">GODOT RDG　/　RENDER STUDIES</span><span>离线演示集</span></header>
+<nav id="tabs" aria-label="演示章节"></nav>
+<section class="row"><div><h1 id="title"></h1><p id="note"></p></div><div class="meta"><div class="code" id="code"></div><div class="fact" id="fact"></div></div></section>
+<section class="tools" id="tools">
+<div class="sw"><label for="view">视图</label><select id="view"></select></div>
+<div class="sw"><label class="labelA" id="aLabel" for="a">左侧</label><select id="a"></select><label class="labelB" id="bLabel" for="b">右侧</label><select id="b"></select></div>
+<div class="sw"><button id="swap" title="交换左右图像">左右互换</button><button id="fullscreen">全屏</button></div>
+</section>
+<section id="stage">
+<img id="before" alt=""><img id="after" alt="">
+<div id="rule"></div><input aria-label="移动对照分界线" type="range" id="slider" min="0" max="100" value="50">
+<span id="tagA" class="tag"></span><span id="tagB" class="tag"></span>
+<video hidden controls playsinline muted preload="metadata"></video>
+<div id="source" hidden><span class="code">RAFFO VFX　/　OPENVDB</span>
+<h2>Nuclear Explosion<br>VDB files [ASSET]</h2>
+<div class="links"><a class="primary" href="https://www.youtube.com/watch?v=1DaaI_QmgjY" target="_blank" rel="noopener noreferrer">作者发布页 ↗</a>
+<a href="https://drive.google.com/file/d/1q2tDQD-TgVY2v6q0l4FrYk7J7Ze5y49c/view" target="_blank" rel="noopener noreferrer">原作者下载地址 ↗</a></div></div>
+</section>
+<footer><span id="hint"></span><span id="warning"></span><span>数字键 1–7 切换章节　/　预览经过压缩</span></footer>
+</main>
+<script>
+'use strict';
+const {demos,media}=__DEMO_DATA__;
+const $=id=>document.getElementById(id),video=document.querySelector('video');
+const nav=$('tabs'),a=$('a'),b=$('b'),view=$('view'),stage=$('stage'),slider=$('slider');
+let chapter=0;
+function setSplit(){stage.style.setProperty('--split',slider.value+'%')}
+function display(){
+ const unit=demos[chapter].groups[view.selectedIndex],empty=!unit;
+ const list=empty?[]:unit[1],movie=!empty&&a.value.endsWith('.mp4'),split=!movie&&list.length>1;
+ video.pause();video.removeAttribute('src');video.load();
+ $('tools').hidden=empty;$('source').hidden=!empty;stage.classList.toggle('credit',empty);
+ for(const id of ['bLabel','b','rule','after','slider','swap','tagA','tagB'])$(id).hidden=!split;
+ $('before').hidden=empty||movie;video.hidden=!movie;
+ $('warning').textContent=chapter===5?'注意亮闪　/　录像需手动播放':'';
+ $('hint').textContent=empty?'仅提供原作者来源':movie?'录像自带播放和进度控件':split?'拖动分界线，或选中画面后用左右键微调':'运行画面';
+ if(empty)return;
+ $('aLabel').textContent=movie?'录像':split?'左侧':'画面';
+ if(movie){video.src=media[a.value];return}
+ for(const [sel,img,tag] of [[a,'before','tagA'],[b,'after','tagB']]){
+  if(sel===b&&!split)continue;
+  const label=sel.selectedOptions[0].text;
+  $(tag).textContent=label;$(img).alt=unit[0]+' · '+label;$(img).src=media[sel.value];
+ }
+}
+function setView(){
+ const item=demos[chapter].groups[view.selectedIndex];
+ for(const sel of [a,b])sel.replaceChildren(...(item?item[1]:[]).map(([key,name])=>new Option(name,key)));
+ if(b.options.length>1)b.selectedIndex=1;
+ slider.value=50;setSplit();display()
+}
+function choose(idx){
+ chapter=idx;const item=demos[idx];
+ for(const key of ['title','note','code','fact'])$(key).textContent=item[key];
+ Array.from(nav.children).forEach((btn,i)=>{btn.classList.toggle('active',idx===i);btn.setAttribute('aria-pressed',idx===i?'true':'false')});
+ const btn=nav.children[idx];nav.scrollLeft=btn.offsetLeft-nav.offsetLeft-(nav.clientWidth-btn.clientWidth)/2;
+ view.replaceChildren(...item.groups.map(([label],i)=>new Option(label,i)));
+ setView()
+}
+demos.forEach(({name},i)=>{
+ const btn=document.createElement('button');btn.innerHTML='<span class="number">0'+(i+1)+'</span>'+name;
+ btn.onclick=()=>choose(i);nav.append(btn)
+});
+slider.oninput=setSplit;slider.ondblclick=()=>{slider.value=50;setSplit()};
+view.onchange=setView;a.onchange=b.onchange=display;
+$('swap').onclick=()=>{const prev=a.value;a.value=b.value;b.value=prev;display()};
+$('fullscreen').hidden=!document.fullscreenEnabled;
+$('fullscreen').onclick=()=>stage.requestFullscreen();
+document.addEventListener('keydown',e=>{
+ if(!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.repeat&&/^[1-7]$/.test(e.key)&&e.target.tagName!=='SELECT')choose(Number(e.key)-1)
+});
+choose(0);
+</script></body></html>

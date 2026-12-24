@@ -1,0 +1,29 @@
+layout(set=0,binding=1,rgba16f) writeonly uniform image2D atlas;
+void main(){
+    ivec2 pixel=ivec2(gl_GlobalInvocationID.xy);
+    int k=int(gl_GlobalInvocationID.z);
+    ivec2 size=imageSize(atlas)/ivec2(1,LAYERS);
+    if(any(greaterThanEqual(pixel,size)))return;
+    vec2 uv=(vec2(pixel)+.5+offsets[k])/vec2(size);
+    vec3 ray=ray_at(uv);
+    vec4 z=vec4(0.);
+    if(ray.y<-.021){
+#ifdef STABLE
+        z=stable_march(ray);
+#elif LAYERS == 1
+        z=march(ray,48);
+#else
+        vec3 start=column_start(ray);
+        vec3 delta=column_delta(ray);
+        const int steps=48/LAYERS;
+        for(int i=0;i<steps;++i){
+            float h=(float(k*steps+i)+.5)/48.;
+            vec2 v=local_features(start+delta*h);
+            if(i<steps/2)z.xy+=v;
+            else z.zw+=v;
+        }
+        z*=2./float(steps);
+#endif
+    }else if(LAYERS==1) z.w=1.;
+    imageStore(atlas,pixel+ivec2(0,k*size.y),z);
+}

@@ -1,0 +1,23 @@
+layout(local_size_x=64) in;
+layout(std430,set=0,binding=0) readonly buffer Pred { vec4 pred[]; };
+layout(std430,set=0,binding=1) readonly buffer Gold { vec4 gold[]; };
+layout(std430,set=0,binding=2) readonly buffer Oracle { vec4 ref[]; };
+layout(std430,set=0,binding=3) readonly buffer GoldSun { float sun_gold[]; };
+layout(std430,set=0,binding=4) readonly buffer OracleSun { float sun_ref[]; };
+layout(std430,set=0,binding=5) writeonly buffer Stats { vec4 stats[]; };
+void main(){
+    int i=int(gl_GlobalInvocationID.x); if(i>=FACES) return;
+    float diff=0., sq=0., sun_diff=0., sun_sq=0.;
+    for(int j=0;j<TOTAL;++j){
+        int k=j*FACES+i;
+        vec3 a=abs(pred[k].xyz-gold[k].xyz);
+        diff=max(diff,max(a.x,max(a.y,a.z)));
+        sun_diff=max(sun_diff,abs(pred[k].w-sun_gold[k]));
+        if(j>=TRAIN){
+            vec3 d=pred[k].xyz-ref[k].xyz;
+            float delta=pred[k].w-sun_ref[k];
+            sq+=dot(d,d); sun_sq+=delta*delta;
+        }
+    }
+    stats[i]=vec4(diff,sq,sun_diff,sun_sq);
+}

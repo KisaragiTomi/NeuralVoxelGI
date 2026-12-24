@@ -1,0 +1,39 @@
+#version 450
+layout(local_size_x=8,local_size_y=8) in;
+layout(set=0,binding=0) uniform sampler3D density_tex;
+layout(set=0,binding=1) uniform sampler2D planes;
+layout(set=0,binding=2,std430) readonly buffer Net {vec4 coeff[];};
+layout(set=0,binding=3,std430) writeonly buffer OutputRays {vec4 rays[];};
+layout(push_constant,std430) uniform Params {vec4 view; vec4 sun;} pc;
+#define to_camera pc.view.xyz
+#define sun_dir pc.sun.xyz
+const vec3 size_world=vec3(144.,24.,108.);
+vec4 trace_ray(vec2 mid,vec2 slope,int steps){
+    // Ray midpoints are inside the footprint. Clip both ends to the cloud box.
+    vec2 t0=-mid/slope,t1=(1.-mid)/slope;
+    vec2 near_bound=max(t0,t1),far_bound=min(t0,t1);
+    float hi=min(.5,min(near_bound.x,near_bound.y));
+    float lo=max(-.5,max(far_bound.x,far_bound.y));
+    float ds=(hi-lo)*24./(to_camera.y*float(steps));
+    vec3 dl=sun_dir/size_world;
+    float phase=.22*pow(max(dot(sun_dir,-to_camera),0.),3.);
+    vec3 color=vec3(0.);
+    float t=1.;
+    for(int j=0;j<steps;++j){
+        float h=mix(hi,lo,(float(j)+.5)/float(steps));
+        vec2 xz=mid+slope*h;
+        vec3 p=vec3(xz.x,.5+h,xz.y);
+        float d=textureLod(density_tex,p,0.).r;
+        if(d>.002){
+            float optical=textureLod(density_tex,p+dl*1.8,0.).r*3.;
+            optical+=textureLod(density_tex,p+dl*5.2,0.).r*4.;
+            optical+=textureLod(density_tex,p+dl*11.,0.).r*7.;
+            vec3 ambient=mix(vec3(.17,.25,.38),vec3(.51,.64,.84),p.y);
+            float a=1.-exp(-.15*ds*d);
+            color+=(ambient+vec3(.68,.57,.41)*exp(-.18*optical)+phase)*t*a;
+            t*=1.-a;
+            if(t<.012) break;
+        }
+    }
+    return vec4(color,t);
+}

@@ -1,0 +1,25 @@
+# Local editor, platform and tool output
+.godot/
+__pycache__/
+*.py[cod]
+*.lnk
+*.pck
+*.tmp
+*.log
+*.err
+.env
+.venv/
+logs/*
+!logs/.gdignore
+data/face_index.bin
+data/training.pt
+
+# Third-party volumes and local render products
+data/raffo/
+docs/vdb/
+*.vdb
+*.nvdb
+*.zst
+*.zip
+*.7z
+*.rar

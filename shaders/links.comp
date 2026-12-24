@@ -1,0 +1,18 @@
+layout(local_size_x=64) in;
+layout(std430,set=0,binding=3) readonly buffer Lookup { int lookup[]; };
+layout(std430,set=0,binding=4) writeonly buffer Links { int link[]; };
+layout(std430,set=0,binding=5) writeonly buffer Sky { vec4 sky[]; };
+void main(){
+    int i=int(gl_GlobalInvocationID.x); if(i>=FACES) return;
+    Face f=face[i]; mat3 basis=frame(normals[int(f.color.w)]);
+    vec3 sum=vec3(0);
+    for(int r=0;r<RAYS;++r){
+        float a=float(r)*2.39996323;
+        float t=(float(r)+.5)/float(RAYS);
+        vec3 d=basis*vec3(sqrt(t)*vec2(cos(a),sin(a)),sqrt(1.-t));
+        int hit=trace_grid(origin_for(f),d);
+        link[r*FACES+i]=hit<0 ? -1:lookup[hit];
+        if(hit<0) sum+=mix(vec3(.07,.075,.085),vec3(.33,.46,.69),smoothstep(-.35,.8,d.y));
+    }
+    sky[i]=vec4(sum/float(RAYS),0);
+}

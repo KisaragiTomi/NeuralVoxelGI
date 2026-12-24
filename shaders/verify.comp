@@ -1,0 +1,7 @@
+layout(local_size_x=64) in;
+layout(std430,set=0,binding=7) writeonly buffer Pred { vec4 predicted[]; };
+void main(){
+    int i=int(gl_GlobalInvocationID.x); if(i>=FACES) return;
+    int l=int(gl_GlobalInvocationID.y);
+    predicted[l*FACES+i]=vec4(decode(face[i],sun[l].xyz),decode_direct(face[i],sun[l].xyz));
+}

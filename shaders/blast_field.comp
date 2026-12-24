@@ -1,0 +1,133 @@
+layout(set=0,binding=0) uniform sampler3D noise_tex;
+layout(set=0,binding=1,rgba8) writeonly uniform image3D field;
+// Filter before warping or thresholding. A cell covers about six noise
+// texels at unit frequency, and the downstream warps magnify any aliasing.
+vec4 n3(vec3 x,float lod){return textureLod(noise_tex,x,lod)-.5;}
+float pmax(float a,float b,float k){
+    float f=max(0.,k-abs(a-b));
+    return max(a,b)+f*f*(.25/k);
+}
+// Broken lobes around an expanding torus. The ring is rolled in a radial
+// cross section, with a separate upward flow in the stem.
+float lobes(vec3 v,float rad,float h){
+    const float sides=11.;
+    float cell=atan(v.z,v.x)*sides/(2.*PI);
+    float m=-10.;
+    for(int i=-1;i<=1;i++){
+        float id=mod(floor(cell+.5)+float(i),sides);
+        float a=(id+.38*(hash(id+4.)-.5))*2.*PI/sides;
+        float radius=.55+.18*hash(id+11.);
+        vec3 c=vec3(cos(a)*radius*rad,h*(hash(id+1.)*.84-.57+.095*sin(age*.83+id)),sin(a)*radius*rad);
+        vec3 d=v-c;
+        d.y*=rad/(h*2.17);
+        float p=(.24+.184*hash(id+17.))*rad-length(d);
+        m=pmax(m,p,.13);
+    }
+    return m;
+}
+vec4 volume(vec3 p){
+    float r=length(p.xz),b=bulb(),k=plume(),R=spread();
+    vec3 v=p-center();
+    float h=b*(1.-.21*k);
+    float s=length(v.xz);
+    float foot=3.73*(1.-exp(-.60*age));
+    float neck=.30+.39*k+.85*pow(sat(p.y/head_y()),3.)+.60*exp(-p.y*1.1);
+    float cap_edge=min(1.8*h+.15-abs(v.y),1.43*R+.22-s);
+    bool in_cap=cap_edge>0.;
+    bool in_base=r<foot+1.60 && p.y<1.86;
+    bool in_stem=r<neck+1.3 && p.y<head_y()+.2;
+    float skirt_y=.53*head_y()+.105*sin(3.*atan(p.x,p.z)+.11*age);
+    bool in_skirt=k>.1 && abs(p.y-skirt_y)<.72 && r<3.65;
+    if(age<=0. || !(in_cap||in_base||in_stem||in_skirt))return vec4(0.);
+    float smoke=0.,heat=0.,dust=0.,sparks=0.;
+    if(in_cap){
+        vec2 radial=v.xz/max(.005,s);
+        vec2 cross_section=vec2(s-.63*R,v.y+.09*h);
+        float curl=exp(-1.1*dot(cross_section,cross_section)/max(.3,h*h));
+        float theta=(.69*age+1.25)*curl/(1.+.12*age);
+        vec2 rolled=mat2(cos(theta),sin(theta),-sin(theta),cos(theta))*cross_section;
+        vec2 disp=(rolled-cross_section)*smoothstep(0.,.55,s);
+        vec3 q=v+vec3(radial.x*disp.x,disp.y,radial.y*disp.x)*.66;
+        q/=max(.72,b*.51+.07*R);
+        q.y-=age*.16;
+        vec4 a=n3(.162*q+vec3(.45,.19,.6),.55);
+        vec4 f=n3(.36*q+.18*a.agr,1.42);
+        vec4 g=n3(1.04*q+.14*f.abr+.054*a.gar,2.3);
+        // Add the small eddies after the large-scale warp. They travel with
+        // the rising cap without inheriting rapid changes in g.
+        vec3 eddies=p-vec3(.07*age,.43*head_y()+.13*age,-.03*age);
+        vec4 j=n3(1.64*eddies+.09*a.gar,1.);
+        vec3 w=v+.60*h*a.abr+.36*h*f.gba;
+        float main_d=(1.-length(vec2(length(w.xz)/R,(w.y-.06*h)/h)))*min(h,R);
+        float torus=(1.-length(vec2((length(w.xz)-.64*R)/(.33*R),(w.y+.18*h)/(.70*h))))*h;
+        float central=(1.-length(vec2(length(w.xz)/(.69*R),(w.y-.19*h)/(1.04*h))))*h;
+        float outer=pmax(torus-.24*h,lobes(w,R,h),.14);
+        float shape=mix(main_d,pmax(central,outer,.17),smoothstep(.0,.54,k));
+        float crease=1.27*a.g+1.06*f.g+.55*g.g+.53*j.g+.175*j.b;
+        float rough=.55*a.r+.29*f.a+.18*g.b;
+        float surface=shape+min(1.,b)*(.87*crease+rough+.06);
+        smoke=smoothstep(-.135,.165,surface)*(.76+.46*f.b+.51*g.g+.32*j.g);
+        float flame=.975-.057*age-.26*s/max(.5,R)-.25*smoothstep(.0,.54,k)*(v.y/h)+.31*exp(-.66*age);
+        flame+=.29*surface+.61*a.a+.49*f.b+.39*g.r-.86*crease+.25*j.g+.16*j.a;
+        flame-=.20*smoothstep(9.,14.,age);
+        heat=sat(flame)*(.89+.11*smoothstep(-.1,.26,surface));
+        float fade=smoothstep(0.,min(.25,.5*b),cap_edge);
+        smoke*=fade;
+        heat*=fade;
+        sparks=fade*sat(.54+f.r+.7*g.b+.51*j.b);
+    }
+    if(in_stem){
+        vec3 q=p;
+        q.y=q.y*.73-age*.57;
+        q.xz+=vec2(.17*sin(p.y*2.6-age*.7),.105*sin(1.4*p.y));
+        vec4 a=n3(q*.16,.65);
+        vec4 u=n3(q*.58+.08*a.rab,1.45);
+        vec4 n=n3(q*1.29+.09*u.gbr,2.5);
+        float stem=neck-length(q.xz-.7*a.ra-.32*u.rb-vec2(.065,.01)*p.y);
+        stem+=.89*a.g+.44*u.g+.30*n.g+.16*sin(p.y*5.-age*2.+a.r);
+        float column=smoothstep(-.21,.23,stem)*smoothstep(.23,1.55,age)*(.76+.57*u.b);
+        column*=1.-smoothstep(-.55,.2,v.y);
+        float temp=sat(.78-.077*age+.58*u.b+.38*n.b+.36*a.g+.16*stem-.19*sat(p.y/head_y()));
+        heat=mix(heat,temp,sat(column/(smoke+column+.0001)));
+        smoke=max(column,smoke);
+    }
+    if(in_skirt){
+        vec3 a=vec3(p.x/(.7+k),p.y-.12*age,p.z/(.7+k));
+        vec4 n=n3(.32*a+.18,1.);
+        vec4 f=n3(.81*a+.12*n.agr,1.25);
+        float ring_r=.62+2.04*k;
+        float z=(p.y-skirt_y+.22*n.r+.11*f.a);
+        float wing=exp(-sq(1.7*(r-ring_r-.74*n.b)))*exp(-sq(z*8.5));
+        float plume_mist=.23*wing*sat(.53+n.g*2.52+f.g*1.73)
+              *smoothstep(.12,.57,k)*(1.-smoothstep(10.,14.5,age));
+        // The thin condensation layer can overlap the cap's empty bounding
+        // region. Only carry heat where the hot material has density.
+        float hot_fraction=smoke/max(.0001,smoke+plume_mist);
+        heat*=hot_fraction;
+        sparks*=hot_fraction;
+        smoke=max(smoke,plume_mist);
+    }
+    if(in_base){
+        vec3 q=p/(.68+.25*foot);
+        q.xz-=p.xz/(r+.001)*min(.95,.16*age);
+        vec4 a=n3(q*.32,1.);
+        vec4 f=n3(q*.87+.103*a.gra,1.25);
+        vec4 g=n3(q*1.43+.085*f.abr,1.45);
+        float arc=atan(p.z,p.x);
+        float d=r-foot+1.02*a.g+.42*f.g+.27*sin(5.*arc+.66)+.21*sin(11.*arc+.4*age);
+        float height=.25+.39*exp(-1.45*d*d)+.55*a.r+.54*f.g+.31*g.g+.16*sin(arc*9.+age*.22);
+        height+=.22*exp(-.4*r);
+        float bank=min(height-p.y,.40-d+.34*f.r+.27*g.g);
+        dust=smoothstep(-.19,.16,bank)*smoothstep(.14,1.1,age)*(.74+.45*g.b)*(1.-smoothstep(4.77,5.32,r));
+        float hot=.50*exp(-.4*age-.29*r);
+        heat=mix(heat,hot,dust*(1.-smoke));
+        smoke=max(smoke,dust);
+    }
+    smoke*=smoothstep(0.,.085,age)*smoothstep(0.,.065,p.y);
+    return vec4(sat(smoke),heat,dust,sparks);
+}
+void main(){
+    ivec3 cell=ivec3(gl_GlobalInvocationID);
+    vec3 p=corner+(vec3(cell)+.5)/vec3(imageSize(field))*extent;
+    imageStore(field,cell,volume(p));
+}

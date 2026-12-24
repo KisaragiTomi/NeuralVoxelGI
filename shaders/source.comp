@@ -1,0 +1,8 @@
+layout(local_size_x=64) in;
+layout(std430,set=0,binding=3) readonly buffer Sky { vec4 sky[]; };
+layout(std430,set=0,binding=4) writeonly buffer Source { vec4 base[]; };
+void main(){
+    int i=int(gl_GlobalInvocationID.x); if(i>=FACES) return;
+    int l=int(gl_GlobalInvocationID.y);
+    base[l*FACES+i]=vec4(direct_light(face[i],sun[l].xyz)+sky[i].xyz,0);
+}

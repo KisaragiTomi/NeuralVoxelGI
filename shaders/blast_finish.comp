@@ -1,0 +1,42 @@
+layout(set=0,binding=0) uniform sampler2D scene;
+layout(set=0,binding=1) uniform sampler2D weather;
+layout(set=0,binding=2,rgba16f) writeonly uniform image2D out_frame;
+layout(set=0,binding=3) uniform sampler2D glow0;
+layout(set=0,binding=4) uniform sampler2D glow1;
+layout(set=0,binding=5) uniform sampler2D glow2;
+layout(set=0,binding=6) uniform sampler2D glow3;
+layout(set=0,binding=7) uniform sampler2D glow4;
+vec3 tonemap(vec3 x){
+    return clamp(x*(2.51*x+.03)/(x*(2.43*x+.59)+.14),0.,1.);
+}
+vec3 bloom(vec2 uv){
+    return textureLod(glow0,uv,0.).rgb*.055+textureLod(glow1,uv,0.).rgb*.076
+        +textureLod(glow2,uv,0.).rgb*.115+textureLod(glow3,uv,0.).rgb*.16+textureLod(glow4,uv,0.).rgb*.16;
+}
+vec3 reflection(vec2 uv){
+    float base=project(vec3(0.)).y;
+    vec2 sample_uv=vec2(uv.x,2.*base-uv.y);
+    vec2 p=uv*vec2(.86,5.)+vec2(.002,-.031)*time;
+    vec4 a=textureLod(weather,p,0.)-.5;
+    vec4 b=textureLod(weather,p*vec2(.37,.69)+.025*a.ra,0.)-.5;
+    float dist=abs(uv.y-base);
+    sample_uv+=vec2(a.r*.029+b.g*.043,a.g*.086+b.r*.154)*smoothstep(0.,.28,dist);
+    vec3 reflected=textureLod(scene,sample_uv,0.).rgb;
+    reflected+=.5*bloom(sample_uv);
+    return reflected*vec3(.52,.48,.45)*(.77+.68*a.b)*smoothstep(base-.14,base+.07,uv.y);
+}
+void main(){
+    ivec2 pixel=ivec2(gl_GlobalInvocationID.xy),sz=imageSize(out_frame);
+    if(any(greaterThanEqual(pixel,sz)))return;
+    vec2 uv=(vec2(pixel)+.5)/vec2(sz);
+    vec4 raw=textureLod(scene,uv,0.);
+    vec3 color=raw.rgb;
+    if(raw.a>.001)color+=reflection(uv)*raw.a;
+    color+=bloom(uv)*(.195+.22*pc.forward_gain.w);
+    vec2 p=uv-.5;
+    float exposure=(.95-.41*active_light()-.27*pulse())*(1.-.66*dot(p,p));
+    exposure*=mix(1.-.83*active_light(),1.,pc.forward_gain.w);
+    color=pow(tonemap(max(vec3(0.),color*exposure)),vec3(.454545));
+    float dither=fract(52.982*fract(dot(vec2(pixel),vec2(.06711056,.00583715))));
+    imageStore(out_frame,pixel,vec4(clamp(color+(dither-.5)*.006,0.,1.),1.));
+}
